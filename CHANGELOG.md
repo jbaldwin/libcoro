@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `io_status::kind::tls_error` and `io_status::is_tls_error()`, with `io_status::message()` formatting OpenSSL errors via `ERR_error_string_n` when `LIBCORO_FEATURE_TLS` is enabled [@PyXiion]
+
+### Changed
+- **Breaking:** `coro::net::tls::client` now matches `coro::net::tcp::client` semantics: `recv()`/`send()` are replaced by `read_some()`, `read_exact()`, `write_some()`, and `write_all()` returning `std::pair<io_status, std::span<element_type>>` with `std::chrono::milliseconds timeout = 0ms`, and `connect()` now returns `coro::net::connect_status` [@PyXiion]
+- **Breaking:** `coro::net::tls::server::accept()` now polls internally, takes `std::chrono::milliseconds timeout = 0ms` covering both TCP accept and the TLS handshake, and returns `coro::task<expected<coro::net::tls::client, io_status>>`; `tls::server::poll()` is now private [@PyXiion]
+- `tls::client` now caches edge-triggered readiness and checks `SSL_has_pending()` before polling, avoiding redundant `poll()` calls (TLS thread-pool echo benchmark improved from ~113k to ~197k ops/s) [@PyXiion]
+
+### Removed
+- **Breaking:** `coro::net::tls::recv_status`, `coro::net::tls::send_status`, and `coro::net::tls::connection_status` (`coro/net/tls/{recv_status,send_status,connection_status}.hpp`); use `coro::net::io_status` and `coro::net::connect_status` instead [@PyXiion]
+
+### Fixed
+- `tls::client` now tracks a single deadline across TCP connect + TLS handshake and multi-step `WANT_READ`/`WANT_WRITE` polls, preventing total wait time from exceeding the caller's timeout [@PyXiion]
+- `tls::client` now skips `SSL_shutdown()` in `~client()` after fatal `SSL_ERROR_SSL` or `SSL_ERROR_SYSCALL` errors, since OpenSSL forbids calling `SSL_shutdown()` on failed connections and doing so could block for the 30s shutdown timeout [@PyXiion]
+- Release workflow now preserves referenced `[...]` link definitions from the bottom of `CHANGELOG.md` when extracting release notes, so PR and author links don't render as broken text on GitHub Releases [@PyXiion]
+
 ## [0.17.0] - 2026-11-22
 
 ### Added
