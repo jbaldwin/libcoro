@@ -8,20 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `io_status::kind::tls_error` and `io_status::is_tls_error()`, with `io_status::message()` formatting OpenSSL errors via `ERR_error_string_n` when `LIBCORO_FEATURE_TLS` is enabled [@PyXiion]
+- `io_status::kind::tls_error` and `io_status::is_tls_error()`, with `io_status::message()` formatting OpenSSL errors when `LIBCORO_FEATURE_TLS` is enabled [@PyXiion]
 
 ### Changed
-- **Breaking:** `coro::net::tls::client` now matches `coro::net::tcp::client` semantics: `recv()`/`send()` are replaced by `read_some()`, `read_exact()`, `write_some()`, and `write_all()` returning `std::pair<io_status, std::span<element_type>>` with `std::chrono::milliseconds timeout = 0ms`, and `connect()` now returns `coro::net::connect_status` [@PyXiion]
-- **Breaking:** `coro::net::tls::server::accept()` now polls internally, takes `std::chrono::milliseconds timeout = 0ms` covering both TCP accept and the TLS handshake, and returns `coro::task<expected<coro::net::tls::client, io_status>>`; `tls::server::poll()` is now private [@PyXiion]
-- `tls::client` now caches edge-triggered readiness and checks `SSL_has_pending()` before polling, avoiding redundant `poll()` calls (TLS thread-pool echo benchmark improved from ~113k to ~197k ops/s) [@PyXiion]
+- **Breaking:** `coro::net::tls::client` matches `coro::net::tcp::client` semantics: `recv()`/`send()` are replaced by `read_some()`, `read_exact()`, `write_some()`, and `write_all()` returning `std::pair<io_status, std::span<element_type>>` (`timeout = 0ms` by default), and `connect()` returns `coro::net::connect_status` [@PyXiion]
+- **Breaking:** `coro::net::tls::server::accept()` polls internally, takes a `timeout = 0ms` covering both TCP accept and the TLS handshake, and returns `coro::task<expected<coro::net::tls::client, io_status>>`; `tls::server::poll()` is private [@PyXiion]
+- `tls::client` caches edge-triggered readiness and checks `SSL_has_pending()` before polling, cutting out extra `poll()` calls (TLS echo benchmark improved from ~113k to ~195k ops/s) [@PyXiion]
 
 ### Removed
 - **Breaking:** `coro::net::tls::recv_status`, `coro::net::tls::send_status`, and `coro::net::tls::connection_status` (`coro/net/tls/{recv_status,send_status,connection_status}.hpp`); use `coro::net::io_status` and `coro::net::connect_status` instead [@PyXiion]
 
 ### Fixed
-- `tls::client` now tracks a single deadline across TCP connect + TLS handshake and multi-step `WANT_READ`/`WANT_WRITE` polls, preventing total wait time from exceeding the caller's timeout [@PyXiion]
-- `tls::client` now skips `SSL_shutdown()` in `~client()` after fatal `SSL_ERROR_SSL` or `SSL_ERROR_SYSCALL` errors, since OpenSSL forbids calling `SSL_shutdown()` on failed connections and doing so could block for the 30s shutdown timeout [@PyXiion]
-- Release workflow now preserves referenced `[...]` link definitions from the bottom of `CHANGELOG.md` when extracting release notes, so PR and author links don't render as broken text on GitHub Releases [@PyXiion]
+- `tls::client` shares a single deadline across TCP connect, the TLS handshake, and `WANT_READ`/`WANT_WRITE` retries instead of resetting the timeout per `poll()` [@PyXiion]
+- `~client()` on `tls::client` skips `SSL_shutdown()` after a fatal `SSL_ERROR_SSL` or `SSL_ERROR_SYSCALL`, avoiding an OpenSSL contract violation and a 30s hang on an already-broken socket [@PyXiion]
+- `kqueue` no longer reports `poll_status::closed` while unread bytes are still in the socket buffer (`EVFILT_READ` with `EV_EOF` and `event.data > 0`), which dropped trailing data and TLS handshakes when a peer closed right after sending [@PyXiion]
+- `coro/expected.hpp` includes `<version>` before checking `__cpp_lib_expected`, fixing a `std::expected` vs `tl::expected` ABI mismatch across translation units under `libc++` in C++23 [@PyXiion]
+- Release workflow preserves referenced `[...]` link definitions from the bottom of `CHANGELOG.md` when extracting release notes so PR and author links still resolve on GitHub Releases [@PyXiion]
 
 ## [0.17.0] - 2026-11-22
 
