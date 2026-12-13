@@ -144,8 +144,8 @@ auto io_notifier_kqueue::next_events(
     auto       ready_set       = std::array<event_t, m_max_events>{};
     const auto timeout_as_secs = std::chrono::duration_cast<std::chrono::seconds>(timeout);
     auto       timeout_spec    = ::timespec{
-                 .tv_sec  = timeout_as_secs.count(),
-                 .tv_nsec = std::chrono::duration_cast<std::chrono::nanoseconds>(timeout - timeout_as_secs).count(),
+        .tv_sec  = timeout_as_secs.count(),
+        .tv_nsec = std::chrono::duration_cast<std::chrono::nanoseconds>(timeout - timeout_as_secs).count(),
     };
     const int num_ready = ::kevent(
         m_fd, nullptr, 0, ready_set.data(), std::min(ready_set.size(), ready_events.capacity()), &timeout_spec);
@@ -170,15 +170,19 @@ auto io_notifier_kqueue::next_events(
 auto io_notifier_kqueue::event_to_poll_status(const event_t& event) -> poll_status
 {
     if ((event.filter == EVFILT_READ || event.filter == EVFILT_WRITE || event.filter == EVFILT_TIMER) &&
-        event.flags & EV_EOF)
-    {
-        return poll_status::closed;
-    }
-    else if (
-        (event.filter == EVFILT_READ || event.filter == EVFILT_WRITE || event.filter == EVFILT_TIMER) &&
-        event.flags & EV_ERROR)
+        (event.flags & EV_ERROR))
     {
         return poll_status::error;
+    }
+    if (event.filter == EVFILT_READ && event.data > 0)
+    {
+        // Drain readable bytes before surfacing EV_EOF so trailing data or TLS handshakes aren't dropped.
+        return poll_status::read;
+    }
+    if ((event.filter == EVFILT_READ || event.filter == EVFILT_WRITE || event.filter == EVFILT_TIMER) &&
+        (event.flags & EV_EOF))
+    {
+        return poll_status::closed;
     }
     else if (event.filter == EVFILT_READ)
     {

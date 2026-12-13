@@ -37,3 +37,11 @@ TEST_CASE("Mapping poll_status", "[io_status]")
 
     CHECK(coro::net::make_io_status_from_poll_status(input_status).type == expected_kind);
 }
+
+TEST_CASE("TLS error io_status", "[io_status]")
+{
+    coro::net::io_status tls_err{.type = coro::net::io_status::kind::tls_error, .native_code = 0};
+    CHECK(tls_err.is_tls_error());
+    CHECK_FALSE(tls_err.is_ok());
+    CHECK(tls_err.message() == "TLS error");
+}
