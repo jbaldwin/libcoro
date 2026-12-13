@@ -16,16 +16,44 @@ jobs:
 
       - name: Extract release notes from CHANGELOG.md
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          # Body of the "## [version]" section, up to the next "## [" heading.
-          awk -v v="$version" '
-            /^## \[/ { if (found) exit; if (index($0, "## [" v "]") == 1) { found = 1; next } }
-            found
-          ' CHANGELOG.md > release-notes.md
-          if ! grep -q '[^[:space:]]' release-notes.md; then
-            echo "::error::No entry for $version in CHANGELOG.md"
-            exit 1
-          fi
+          python3 - <<'EOF'
+          import os, pathlib, re, sys
+
+          version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+
+          ref_re = re.compile(r"^(\[[^\]]+\]):\s+\S+.*$")
+          refs = {}
+          body_lines = []
+          for line in text.splitlines():
+              if m := ref_re.match(line):
+                  refs.setdefault(m.group(1), line)
+              else:
+                  body_lines.append(line)
+
+          heading = f"## [{version}]"
+          in_section = False
+          section = []
+          for line in body_lines:
+              if line.startswith("## ["):
+                  if in_section:
+                      break
+                  in_section = line.startswith(heading)
+                  continue
+              if in_section:
+                  section.append(line)
+
+          notes = "\n".join(section).strip()
+          if not notes:
+              print(f"::error::No entry for {version} in CHANGELOG.md", file=sys.stderr)
+              sys.exit(1)
+
+          used_refs = [defn for label, defn in refs.items() if label in notes]
+          if used_refs:
+              notes += "\n\n" + "\n".join(used_refs)
+
+          pathlib.Path("release-notes.md").write_text(notes + "\n", encoding="utf-8")
+          EOF
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
