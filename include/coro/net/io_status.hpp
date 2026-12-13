@@ -24,6 +24,8 @@ struct io_status
         udp_not_bound,
         message_too_big,
 
+        tls_error,
+
         native,
 
         unknown
@@ -39,6 +41,7 @@ struct io_status
     [[nodiscard]] auto try_again() const -> bool { return type == kind::would_block_or_try_again; }
 
     [[nodiscard]] auto is_native() const -> bool { return type == kind::native; }
+    [[nodiscard]] auto is_tls_error() const -> bool { return type == kind::tls_error; }
 
     explicit operator bool() const { return is_ok(); }
 

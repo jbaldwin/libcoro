@@ -2,6 +2,7 @@
 
     #pragma once
 
+    #include "coro/expected.hpp"
     #include "coro/net/ip_address.hpp"
     #include "coro/net/socket.hpp"
     #include "coro/net/tls/client.hpp"
@@ -30,10 +31,10 @@ public:
 
     explicit server(
         std::unique_ptr<coro::scheduler>& scheduler,
-        std::shared_ptr<context>             tls_ctx,
-        const net::socket_address&                 endpoint,
-        options                              opts = options{
-                                         .backlog = 128,
+        std::shared_ptr<context>          tls_ctx,
+        const net::socket_address&        endpoint,
+        options                           opts = options{
+            .backlog = 128,
         });
 
     server(const server&) = delete;
@@ -43,23 +44,14 @@ public:
     ~server() = default;
 
     /**
-     * Polls for new incoming tcp connections.
-     * @param timeout How long to wait for a new connection before timing out, zero waits indefinitely.
-     * @return The result of the poll, 'event' means the poll was successful and there is at least 1
-     *         connection ready to be accepted.
+     * Asynchronously waits for an incoming TLS connection, accepts it, and completes the TLS handshake.
+     *
+     * @param timeout Maximum total time to wait for a connection and complete the TLS handshake; zero waits
+     *                indefinitely.
+     * @return The newly connected tls client connection on success or an io_status describing the failure.
      */
-    auto poll(std::chrono::milliseconds timeout = std::chrono::milliseconds{0}) -> coro::task<coro::poll_status>
-    {
-        return m_scheduler->poll(m_accept_socket, coro::poll_op::read, timeout, m_cancel_trigger.get_token());
-    }
-
-    /**
-     * Accepts an incoming tcp client connection.  On failure the tcp clients socket will be set to
-     * and invalid state, use the socket.is_value() to verify the client was correctly accepted.
-     * @param timeout The timeout to complete the TLS handshake.
-     * @return The newly connected tcp client connection.
-     */
-    auto accept(std::chrono::milliseconds timeout = std::chrono::seconds{30}) -> coro::task<coro::net::tls::client>;
+    auto accept(std::chrono::milliseconds timeout = std::chrono::milliseconds{0})
+        -> coro::task<expected<coro::net::tls::client, io_status>>;
 
     /**
      * @return The tcp accept socket this server is using.
@@ -76,9 +68,37 @@ public:
     }
 
 private:
+    /**
+     * Polls for new incoming tcp connections.
+     * @param timeout How long to wait for a new connection before timing out, zero waits indefinitely.
+     * @return The result of the poll, 'read' means the poll was successful and there is at least 1
+     *         connection ready to be accepted.
+     */
+    auto poll(std::chrono::milliseconds timeout = std::chrono::milliseconds{0}) -> coro::task<coro::poll_status>
+    { return m_scheduler->poll(m_accept_socket, coro::poll_op::read, timeout, m_cancel_trigger.get_token()); }
+
+    /**
+     * Accepts an incoming tcp client connection and wraps it in a tls::client ready for handshake.
+     * @return The newly accepted tls client connection or an io_status on failure.
+     */
+    auto accept_now() -> expected<coro::net::tls::client, io_status>
+    {
+        auto client_endpoint     = net::socket_address::make_uninitialised();
+        auto [sockaddr, socklen] = client_endpoint.native_mutable_data();
+
+        int sock_fd = ::accept(m_accept_socket.native_handle(), sockaddr, socklen);
+        if (sock_fd == -1)
+        {
+            return unexpected<io_status>{make_io_status_from_native(errno)};
+        }
+
+        return tls::client{m_scheduler, m_tls_ctx, net::socket{sock_fd}, client_endpoint};
+    }
+
+private:
     /// The io scheduler for awaiting new connections.
     coro::scheduler* m_scheduler{nullptr};
-    // The tls context.
+    /// The tls context.
     std::shared_ptr<context> m_tls_ctx{nullptr};
     /// The bind and listen options for this server.
     options m_options;
@@ -86,6 +106,13 @@ private:
     net::socket m_accept_socket{-1};
     /// Stop signal to trigger a cancellation of the async accept poll operation.
     poll_stop_source m_cancel_trigger{};
+
+    /**
+     * Readiness flags for epoll Edge-Triggered (ET) mode.
+     * In ET mode, notifications are only sent when the descriptor state changes.
+     * These flags cache the readiness state to avoid unnecessary poll() calls.
+     */
+    bool m_is_read_ready{false};
 };
 
 } // namespace coro::net::tls

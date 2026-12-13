@@ -13,9 +13,7 @@
 #include <iostream>
 
 TEST_CASE("bench", "[bench]")
-{
-    std::cerr << "[bench]\n\n";
-}
+{ std::cerr << "[bench]\n\n"; }
 
 using namespace std::chrono_literals;
 using sc = std::chrono::steady_clock;
@@ -23,8 +21,8 @@ using sc = std::chrono::steady_clock;
 constexpr std::size_t default_iterations = 5'000'000;
 // constexpr std::size_t default_iterations = 10;
 
-static auto
-    print_stats(const std::string& bench_name, uint64_t operations, sc::time_point start, sc::time_point stop) -> void
+static auto print_stats(const std::string& bench_name, uint64_t operations, sc::time_point start, sc::time_point stop)
+    -> void
 {
     auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(stop - start);
     auto ms       = std::chrono::duration_cast<std::chrono::milliseconds>(duration);
@@ -390,9 +388,10 @@ TEST_CASE("benchmark tcp::server echo server thread pool", "[benchmark][tcp]")
     std::atomic<uint64_t> accepted{0};
     std::atomic<uint64_t> clients_completed{0};
 
-    auto server_scheduler = coro::scheduler::make_unique(coro::scheduler::options{
-        .pool               = coro::thread_pool::options{},
-        .execution_strategy = coro::scheduler::execution_strategy_t::process_tasks_on_thread_pool});
+    auto server_scheduler = coro::scheduler::make_unique(
+        coro::scheduler::options{
+            .pool               = coro::thread_pool::options{},
+            .execution_strategy = coro::scheduler::execution_strategy_t::process_tasks_on_thread_pool});
     auto make_server_task = [](std::unique_ptr<coro::scheduler>& server_scheduler,
                                std::atomic<uint64_t>&            listening,
                                std::atomic<uint64_t>&            accepted) -> coro::task<void>
@@ -459,9 +458,10 @@ TEST_CASE("benchmark tcp::server echo server thread pool", "[benchmark][tcp]")
     std::mutex                                    g_histogram_mutex;
     std::map<std::chrono::milliseconds, uint64_t> g_histogram;
 
-    auto client_scheduler = coro::scheduler::make_unique(coro::scheduler::options{
-        .pool               = coro::thread_pool::options{},
-        .execution_strategy = coro::scheduler::execution_strategy_t::process_tasks_on_thread_pool});
+    auto client_scheduler = coro::scheduler::make_unique(
+        coro::scheduler::options{
+            .pool               = coro::thread_pool::options{},
+            .execution_strategy = coro::scheduler::execution_strategy_t::process_tasks_on_thread_pool});
     auto make_client_task = [](std::unique_ptr<coro::scheduler>&              client_scheduler,
                                const std::string&                             msg,
                                std::atomic<uint64_t>&                         clients_completed,
@@ -808,9 +808,10 @@ TEST_CASE("benchmark tls::server echo server thread pool", "[benchmark]")
     std::atomic<uint64_t> accepted{0};
     std::atomic<uint64_t> clients_completed{0};
 
-    auto server_scheduler = coro::scheduler::make_unique(coro::scheduler::options{
-        .pool               = coro::thread_pool::options{},
-        .execution_strategy = coro::scheduler::execution_strategy_t::process_tasks_on_thread_pool});
+    auto server_scheduler = coro::scheduler::make_unique(
+        coro::scheduler::options{
+            .pool               = coro::thread_pool::options{},
+            .execution_strategy = coro::scheduler::execution_strategy_t::process_tasks_on_thread_pool});
     auto make_server_task = [](std::unique_ptr<coro::scheduler>& server_scheduler,
                                std::atomic<uint64_t>&            listening,
                                std::atomic<uint64_t>&            accepted) -> coro::task<void>
@@ -824,35 +825,20 @@ TEST_CASE("benchmark tls::server echo server thread pool", "[benchmark]")
             // Echo the messages until the socket is closed.
             while (!closed)
             {
-                auto [rstatus, rspan] = co_await client.recv(in);
-                // std::cerr << "SERVER CONNECTION: rstatus =" << coro::net::tls::to_string(rstatus) << "\n";
+                auto [rstatus, rspan] = co_await client.read_some(in);
                 std::string_view data{};
-                switch (rstatus)
+                if (rstatus.is_ok())
                 {
-                    case coro::net::tls::recv_status::ok:
-                        REQUIRE_THREAD_SAFE(rstatus == coro::net::tls::recv_status::ok);
-                        data = std::string_view{rspan.begin(), rspan.end()};
-                        // std::cerr << "SERVER CONNECTION: recv() -> " << data << "\n";
-                        break;
-                    case coro::net::tls::recv_status::closed:
-                        // std::cerr << "SERVER CONNECTION: closed\n";
-                        REQUIRE_THREAD_SAFE(rspan.empty());
-                        closed = true;
-                        break;
-                    case coro::net::tls::recv_status::want_read:
-                    {
-                        // std::cerr << "SERVER CONNECTION: want_read\n";
-                    }
-                        continue;
-                    case coro::net::tls::recv_status::want_write:
-                    {
-                        // std::cerr << "SERVER CONNECTION: want_write\n";
-                    }
-                        continue;
-                    default:
-                        // std::cerr << "SERVER CONNECTION: error (closing)\n";
-                        closed = true;
-                        break;
+                    data = std::string_view{rspan.begin(), rspan.end()};
+                }
+                else if (rstatus.is_closed())
+                {
+                    REQUIRE_THREAD_SAFE(rspan.empty());
+                    closed = true;
+                }
+                else
+                {
+                    closed = true;
                 }
 
                 if (closed)
@@ -860,11 +846,9 @@ TEST_CASE("benchmark tls::server echo server thread pool", "[benchmark]")
                     break;
                 }
 
-                // std::cerr << "SERVER CONNECTION: client.send()\n";
-                auto [sstatus, remaining] = co_await client.send(data);
-                REQUIRE_THREAD_SAFE(sstatus == coro::net::tls::send_status::ok);
+                auto [sstatus, remaining] = co_await client.write_all(data);
+                REQUIRE_THREAD_SAFE(sstatus.is_ok());
                 REQUIRE_THREAD_SAFE(remaining.empty());
-                // std::cerr << "SERVER CONNECTION: send() -> " << data << "\n";
             }
 
             co_await client.shutdown();
@@ -886,15 +870,11 @@ TEST_CASE("benchmark tls::server echo server thread pool", "[benchmark]")
 
         while (accepted.load(std::memory_order::acquire) < connections)
         {
-            auto pstatus = co_await server.poll(std::chrono::milliseconds{1});
-            if (pstatus == coro::poll_status::read)
+            auto c = co_await server.accept(std::chrono::seconds{30});
+            if (c.has_value())
             {
-                auto c = co_await server.accept();
-                if (c.socket().is_ok())
-                {
-                    accepted.fetch_add(1, std::memory_order::release);
-                    server_scheduler->spawn_detached(make_on_connection_task(std::move(c), wait_for_clients));
-                }
+                accepted.fetch_add(1, std::memory_order::release);
+                server_scheduler->spawn_detached(make_on_connection_task(std::move(*c), wait_for_clients));
             }
         }
 
@@ -907,9 +887,10 @@ TEST_CASE("benchmark tls::server echo server thread pool", "[benchmark]")
     coro::mutex                                   histogram_mutex;
     std::map<std::chrono::milliseconds, uint64_t> g_histogram;
 
-    auto client_scheduler = coro::scheduler::make_unique(coro::scheduler::options{
-        .pool               = coro::thread_pool::options{},
-        .execution_strategy = coro::scheduler::execution_strategy_t::process_tasks_on_thread_pool});
+    auto client_scheduler = coro::scheduler::make_unique(
+        coro::scheduler::options{
+            .pool               = coro::thread_pool::options{},
+            .execution_strategy = coro::scheduler::execution_strategy_t::process_tasks_on_thread_pool});
     auto make_client_task = [](std::unique_ptr<coro::scheduler>&              client_scheduler,
                                const std::string&                             msg,
                                std::atomic<uint64_t>&                         clients_completed,
@@ -922,10 +903,10 @@ TEST_CASE("benchmark tls::server echo server thread pool", "[benchmark]")
             coro::net::tls::client                        client{
                 client_scheduler,
                 std::make_shared<coro::net::tls::context>(coro::net::tls::verify_peer_t::no),
-                                       {"127.0.0.1", 8080}};
+                {"127.0.0.1", 8080}};
 
             auto cstatus = co_await client.connect();
-            REQUIRE_THREAD_SAFE(cstatus == coro::net::tls::connection_status::connected);
+            REQUIRE_THREAD_SAFE(cstatus == coro::net::connect_status::connected);
 
             std::string in(64, '\0');
             auto        closed = false;
@@ -934,47 +915,29 @@ TEST_CASE("benchmark tls::server echo server thread pool", "[benchmark]")
             {
                 auto req_start = std::chrono::steady_clock::now();
 
-                auto [sstatus, remaining] = co_await client.send(msg);
-                // std::cerr << "CLIENT: send() -> " << msg << "\n";
-                REQUIRE_THREAD_SAFE(sstatus == coro::net::tls::send_status::ok);
+                auto [sstatus, remaining] = co_await client.write_all(msg);
+                REQUIRE_THREAD_SAFE(sstatus.is_ok());
                 REQUIRE_THREAD_SAFE(remaining.empty());
 
-                // std::cerr << "CLIENT: recv()\n";
-                auto [rstatus, rspan] = co_await client.recv(in, {std::chrono::seconds{30}});
-                // std::cerr << "CLIENT: rstatus =" << coro::net::tls::to_string(rstatus) << "\n";
-                switch (rstatus)
+                auto [rstatus, rspan] = co_await client.read_some(in, std::chrono::seconds{30});
+                if (rstatus.is_ok())
                 {
-                    case coro::net::tls::recv_status::ok:
-                    {
-                        REQUIRE_THREAD_SAFE(rstatus == coro::net::tls::recv_status::ok);
-                        auto data = std::string_view{rspan.begin(), rspan.end()};
-                        REQUIRE_THREAD_SAFE(data.length() > 0);
-                        // std::cerr << "CLIENT: recv() -> " << data << "\n";
-                    }
-                    break;
-                    case coro::net::tls::recv_status::closed:
-                        // std::cerr << "CLIENT: closed\n";
-                        REQUIRE_THREAD_SAFE(rspan.empty());
-                        closed = true;
-                        break;
-                    case coro::net::tls::recv_status::want_read:
-                    {
-                        // std::cerr << "CLIENT: want_read\n";
-                    }
-                        continue;
-                    case coro::net::tls::recv_status::want_write:
-                    {
-                        // std::cerr << "CLIENT: want_write\n";
-                    }
-                        continue;
-                    case ::coro::net::tls::recv_status::timeout:
-                        std::cerr << "client.recv() timeout, closing\n";
-                        closed = true;
-                        break;
-                    default:
-                        // std::cerr << "CLIENT: error (closing)\n";
-                        closed = true;
-                        break;
+                    auto data = std::string_view{rspan.begin(), rspan.end()};
+                    REQUIRE_THREAD_SAFE(data.length() > 0);
+                }
+                else if (rstatus.is_closed())
+                {
+                    REQUIRE_THREAD_SAFE(rspan.empty());
+                    closed = true;
+                }
+                else if (rstatus.is_timeout())
+                {
+                    std::cerr << "client.read_some() timeout, closing\n";
+                    closed = true;
+                }
+                else
+                {
+                    closed = true;
                 }
 
                 if (closed)
@@ -1046,6 +1009,4 @@ TEST_CASE("benchmark tls::server echo server thread pool", "[benchmark]")
 #endif     // LIBCORO_FEATURE_NETWORKING
 
 TEST_CASE("~bench", "[bench]")
-{
-    std::cerr << "[~bench]\n\n";
-}
+{ std::cerr << "[~bench]\n\n"; }

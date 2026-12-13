@@ -1,5 +1,10 @@
 #include "coro/net/io_status.hpp"
+#include <cstdint>
 #include <system_error>
+
+#ifdef LIBCORO_FEATURE_TLS
+    #include <openssl/err.h>
+#endif
 
 #if defined(_WIN32)
     #ifndef WIN32_LEAN_AND_MEAN
@@ -11,6 +16,19 @@
 
 std::string coro::net::io_status::message() const
 {
+    if (type == kind::tls_error)
+    {
+#ifdef LIBCORO_FEATURE_TLS
+        if (native_code != 0)
+        {
+            char buf[256]{};
+            ERR_error_string_n(static_cast<unsigned long>(static_cast<uint32_t>(native_code)), buf, sizeof(buf));
+            return std::string{buf};
+        }
+#endif
+        return std::string{to_string(type)};
+    }
+
     if (not is_native())
     {
         return std::string{to_string(type)};
@@ -134,6 +152,8 @@ auto coro::net::to_string(coro::net::io_status::kind k) -> std::string_view
             return "Native error code";
         case kind::message_too_big:
             return "Message is too big";
+        case kind::tls_error:
+            return "TLS error";
         case kind::unknown:
         default:
             return "unknown";
