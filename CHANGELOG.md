@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Fixed `timer_handle` timerfd descriptor leak on Linux [#469] [@PyXiion]
+
 ## [0.17.0] - 2026-11-22
 
 ### Added
@@ -40,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#462]: https://github.com/jbaldwin/libcoro/pull/462
 [#463]: https://github.com/jbaldwin/libcoro/pull/463
 [#465]: https://github.com/jbaldwin/libcoro/pull/465
+[#469]: https://github.com/jbaldwin/libcoro/pull/469
 [@PyXiion]: https://github.com/PyXiion
 [@jbaldwin]: https://github.com/jbaldwin
 [@ripose-jp]: https://github.com/ripose-jp
