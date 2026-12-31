@@ -33,6 +33,7 @@ endif ()
 if (LIBCORO_FEATURE_NETWORKING)
     list(APPEND LIBCORO_TEST_SOURCE_FILES
             detail/test_pipe.cpp
+            detail/test_timer_handle.cpp
 
             net/test_ip_address.cpp
             net/test_io_status.cpp
